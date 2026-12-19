@@ -20,10 +20,12 @@ python3 skills/triage/scripts/cluster_logs.py /var/log/app/service.log --top 10
 This repository holds two editions of the plugin:
 
 - **`plugin/`, the Claude directory edition.** Markdown skills only, with no hooks and no scripts,
-  as the directory requires of publishers that are not Verified organizations. Install it from
-  **Customize → Plugins** in Claude. See [plugin/README.md](plugin/README.md).
+  as the directory requires of publishers that are not Verified organizations. Claude follows the
+  same method by hand with its Read, Glob and Grep tools: it counts patterns per time interval
+  with searches instead of running the clusterer, and cannot look inside `.gz` files. Install it
+  from **Customize → Plugins** in Claude. See [plugin/README.md](plugin/README.md).
 - **The repository root, the full edition** described below, with the bundled code. Install it
-  locally with `claude --plugin-dir ./logline`.
+  locally with `claude --plugin-dir ./logline`; it is not in the directory.
 
 ## What it does
 
@@ -49,13 +51,17 @@ This repository holds two editions of the plugin:
   that appear only in the last fifth of the window.
 - **Ranks** patterns by level, volume, spikes, novelty and stack traces, and prints a timeline of
   all entries and of errors.
-- **Redacts** samples by default: e-mail and IPv4 addresses, `password`/`secret`/`token`/
-  `api_key`-style values, bearer and basic credentials, JWTs and passwords in URLs.
+- **Redacts** samples by default: e-mail, IPv4 and IPv6 addresses, values of
+  `password`/`secret`/`token`/`api_key`-style keys (also `access_token`, `client_secret`,
+  `DB_PASSWORD` and other keys that end in such a word, quoted values included), whole
+  `Authorization` and `Cookie`/`Set-Cookie` values, session ids, bearer and basic credentials,
+  JWTs and passwords in URLs.
 
 ## Install
 
-From the directory in Claude: **Customize → Plugins**, search for *Logline*. For development,
-from a checkout: `claude --plugin-dir ./logline`.
+The directory lists the Markdown edition: **Customize → Plugins** in Claude, search for
+*Logline*. For this full edition, from the folder that holds a checkout:
+`claude --plugin-dir ./logline`.
 
 Requirements: Python 3.9 or later where the triage runs (Claude's chat sandbox has it). On
 Windows the skill uses `python` or `py -3` when `python3` is not present.
@@ -81,8 +87,10 @@ kubectl logs deploy/api --since=2h | python3 skills/triage/scripts/cluster_logs.
   one message whose wording varies a lot can split into several.
 - Times without an offset are taken as written; times with an offset are converted to UTC.
   Syslog lines carry no year, so the current year is assumed.
-- Redaction is pattern-based. It does not find names, street addresses or IPv6 addresses in
-  samples, and cannot promise to catch every secret format.
+- Redaction is pattern-based. It does not find names or street addresses in samples, and
+  cannot promise to catch every secret format.
+- `--since` and `--until` take a full date and time (`2026-12-19T14:00:00Z`); anything else is
+  rejected rather than ignored. A truncated `.gz` file stops the run with an error.
 - Memory grows with the number of distinct patterns (capped at 20,000), not with file size.
 
 ## What the plugin reads, runs, writes, and sends
@@ -91,7 +99,8 @@ kubectl logs deploy/api --since=2h | python3 skills/triage/scripts/cluster_logs.
 - **Runs:** the bundled Python script only. Nothing is installed; there are no dependencies and
   no compiled code. `.github/` and `tests/` are development files that the plugin never runs.
 - **Writes:** nothing, apart from a temporary copy of log text you paste into the conversation.
-- **Sends:** nothing. The script makes no network requests.
+- **Sends:** nothing. The script makes no network requests; what it prints is read by Claude in
+  your conversation.
 
 See [PRIVACY.md](PRIVACY.md).
 

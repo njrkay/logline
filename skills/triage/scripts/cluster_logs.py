@@ -5,14 +5,16 @@
                             [--since ISO] [--until ISO] [--no-redact]
 
 FILE may be plain text, JSON lines, or .gz; `-` reads standard input. Standard library only, no
-network access. Multi-line entries (Java and Python stack traces, indented continuation lines)
-are joined to the line that starts them.
+network access. Multi-line entries (Java and Python stack traces, Go panics, indented continuation
+lines) are joined to the line that starts them.
 
 Each pattern is a template with its variable parts masked (numbers, ids, addresses, quoted
 values), with its count, levels, first and last time, a spike flag when it bursts, a new flag
 when it first appears late in the window, and up to two sample entries. Samples are redacted by
-default: e-mail addresses, IP addresses, secrets in key=value pairs, bearer tokens and JWTs are
-masked. Patterns are ranked by severity, volume, spikes and novelty.
+default: e-mail addresses, IPv4 and IPv6 addresses, secrets in key=value pairs (including keys
+such as access_token or DB_PASSWORD), Authorization and Cookie header values, bearer and basic
+credentials, passwords in URLs and JWTs are masked. Patterns are ranked by severity, volume,
+spikes and novelty.
 """
 
 from __future__ import annotations
@@ -21,10 +23,12 @@ import argparse
 import datetime as dt
 import gzip
 import io
+import ipaddress
 import json
 import math
 import re
 import sys
+import zlib
 from collections import Counter, defaultdict
 
 LEVELS = {"trace": 0, "debug": 1, "info": 2, "notice": 2, "warn": 3, "error": 4, "fatal": 5}
@@ -37,6 +41,7 @@ LEVEL_WORDS = {
 LEVEL_RE = re.compile(r"(?<![\w-])(" + "|".join(sorted(LEVEL_WORDS, key=len, reverse=True)) + r")(?![\w-])", re.I)
 LEVEL_WEIGHT = {"trace": 0.05, "debug": 0.1, "info": 0.5, "notice": 0.6, "warn": 2.0, "error": 4.0, "fatal": 6.0, None: 0.5}
 
+NOW = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
 MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
 TS_PATTERNS = [
     # 2026-12-19T10:22:01.123Z, 2026-12-19 10:22:01,123 +0100
@@ -57,13 +62,37 @@ EXC_ANY_RE = re.compile(r"\b((?:[a-z_][\w$]*\.)*[A-Z][\w$]*(?:Error|Exception|Fa
 PY_FRAME_RE = re.compile(r'File "([^"]+)", line \d+, in (\S+)')
 JAVA_FRAME_RE = re.compile(r"at ([\w$.<>/]+)\(")
 GO_PANIC_RE = re.compile(r"^panic: ")
+# lines of a Go panic after "goroutine N [running]:": function calls (not indented), "created by",
+# the "[signal ...]" note and the "exit status N" that `go run` prints
+GO_TRACE_RE = re.compile(r"^(created by |\[signal |exit status \d|[\w./()*\[\]-]+\(.*\)\s*$)")
+GO_FUNC_RE = re.compile(r"^([\w./-]+(?:\.\(\*?\w+\))?\.[\w.]+)\(")
+# an IPv6 candidate: hex groups and colons (optionally an IPv4 tail and a %zone); checked with
+# the ipaddress module so that times such as 10:22:01 and words such as Foo::Bar are left alone
+IPV6_CAND_RE = re.compile(r"(?<![\w:.])(?=[0-9A-Fa-f:.]*[0-9A-Fa-f])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f.]*(?:%[\w.-]+)?(?![\w:])")
+
+
+class IPv6Mask:
+    """IPV6_CAND_RE, run only on text that can hold an IPv6 address (it is slow on long text)."""
+
+    @staticmethod
+    def sub(rep, text):
+        return IPV6_CAND_RE.sub(rep, text) if "::" in text or text.count(":") >= 7 else text
+
+
+def _ipv6(m):
+    cand = m.group(0).split("%", 1)[0]
+    try:
+        ipaddress.IPv6Address(cand)
+    except ValueError:
+        return m.group(0)
+    return "<ip>"
 
 MASKS = [
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "<uuid>"),
     (re.compile(r"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b"), "<email>"),
     (re.compile(r"\bhttps?://[^\s\"'<>]+"), "<url>"),
     (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b"), "<ip>"),
-    (re.compile(r"\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b", re.I), "<ip>"),
+    (IPv6Mask, _ipv6),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?"), "<time>"),
     (re.compile(r"\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b"), "<time>"),
     (re.compile(r"\b0x[0-9a-f]+\b", re.I), "<hex>"),
@@ -77,14 +106,32 @@ MASKS = [
     (re.compile(r"\b(?=\w*\d)\w+\b"), "<id>"),
 ]
 
+SECRET_KEYS = (r"pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
+               r"credentials?|j?sess(?:ion)?[_-]?id|phpsessid|sid|auth[_-]?key|signature")
+
+
+def _secret_value(m):
+    v = m.group(3)
+    q = v[0] if v[:1] in ("\"", "'") and len(v) > 1 and v[-1] == v[0] else ""
+    return f"{m.group(1)}{m.group(2)}{q}<redacted>{q}"
+
+
 REDACT = [
+    # whole Cookie / Set-Cookie header values: every name=value pair in them
+    (re.compile(r"(?i)\b((?:set-)?cookie)(\"?\s*[:=]\s*)(\"[^\"\n]*\"|[^\"\n]*)"), _secret_value),
+    # Authorization headers with any scheme (Bearer, Basic, Token, Digest, AWS4-HMAC-SHA256 ...)
+    (re.compile(r"(?i)\b((?:proxy-)?authorization)(\"?\s*[:=]\s*)(\"[^\"\n]*\"|(?!<)(?:[A-Za-z][\w-]*\s+)?[^\s\"',;]+)"), _secret_value),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://<user>:<redacted>@"),
-    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>"),
-    (re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{8,}"), "Basic <redacted>"),
+    (re.compile(r"(?i)\bbearer\s+(?!<)[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>"),
+    (re.compile(r"(?i)\bbasic\s+(?!<)[A-Za-z0-9+/=]{8,}"), "Basic <redacted>"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),
-    (re.compile(r"(?i)\b(pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|session[_-]?id|cookie)(\"?\s*[=:]\s*\"?)(?!Bearer |Basic |<)([^\s\"',;&]+)"), r"\1\2<redacted>"),
+    # key=value, key: value and "key": "value", also for keys that end in a secret word
+    # (access_token, client_secret, DB_PASSWORD, AWS_SECRET_ACCESS_KEY, JSESSIONID)
+    (re.compile(r"(?i)(?<![a-z0-9])((?:" + SECRET_KEYS + r"))(\"?\s*[=:]\s*)"
+                r"(\"[^\"\n]*\"|'[^'\n]*'|(?!Bearer |Basic |<)[^\s\"',;&}]+)"), _secret_value),
     (re.compile(r"\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b"), "<email>"),
     (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), "<ip>"),
+    (IPv6Mask, _ipv6),
 ]
 
 
@@ -120,6 +167,8 @@ def parse_time(text: str, year_hint: int):
                 if mon not in MONTHS:
                     continue
                 t = dt.datetime(year_hint, MONTHS[mon], int(d), int(h), int(mi), int(s))
+                if t - NOW > dt.timedelta(days=2):   # December lines read in January: last year
+                    t = t.replace(year=year_hint - 1)
             elif kind == "slash":
                 y, mo, d, h, mi, s, frac = m.groups()
                 t = dt.datetime(int(y), int(mo), int(d), int(h), int(mi), int(s), int((frac or "0")[:6].ljust(6, "0")))
@@ -149,27 +198,33 @@ def apply_tz(t: dt.datetime, tz):
 
 
 def find_level(text: str):
+    # access logs: "GET /x HTTP/1.1" 503. The status decides, not a word such as /error in the
+    # path or the user agent; a level word before the quoted request still wins.
+    acc = re.search(r"\"\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)\s[^\"]*\"\s(\d{3})\b", text)
     m = LEVEL_RE.search(text[:160])
+    if acc and (m is None or m.start() > acc.start()):
+        return status_level(int(acc.group(1)))
     if m:
         return LEVEL_WORDS[m.group(1).upper()]
-    # access logs: "GET /x HTTP/1.1" 503
-    m = re.search(r"\"\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s[^\"]*\"\s(\d{3})\b", text)
-    if m:
-        code = int(m.group(1))
-        return "error" if code >= 500 else "warn" if code >= 400 else "info"
     return None
 
 
-def json_entry(line: str):
+def status_level(code: int):
+    return "error" if code >= 500 else "warn" if code >= 400 else "info"
+
+
+def json_entry(line: str, year_hint: int = 2000):
     try:
         obj = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(obj, dict):
         return None
 
     def pick(*keys):
         for k in keys:
+            if obj.get(k) not in (None, ""):   # flat dotted keys, as ECS writes "log.level"
+                return obj[k]
             cur = obj
             for part in k.split("."):
                 if isinstance(cur, dict) and part in cur:
@@ -183,23 +238,35 @@ def json_entry(line: str):
     msg = pick("msg", "message", "event", "log", "text", "error.message", "err")
     lvl = pick("level", "severity", "lvl", "log.level", "levelname", "loglevel", "status")
     ts = pick("time", "timestamp", "ts", "@timestamp", "date", "datetime", "t")
-    exc = pick("error.type", "exception.type", "exc_info", "stack_trace", "stack", "error.stack", "exception")
+    exc = pick("error.stack_trace", "error.stack", "err.stack", "stack_trace", "stacktrace", "stack", "exception",
+               "exc_info", "error.type", "exception.type", "err.type")
+    if isinstance(exc, bool):   # structlog's exc_info=True
+        exc = None
     if msg is None:
         msg = " ".join(f"{k}={v}" for k, v in list(obj.items())[:6] if not isinstance(v, (dict, list)))
     level = None
+    if isinstance(lvl, str) and lvl.strip().isdigit():
+        lvl = int(lvl)
     if isinstance(lvl, str):
         level = LEVEL_WORDS.get(lvl.upper())
-    elif isinstance(lvl, (int, float)):  # pino/bunyan numeric levels
-        level = {10: "trace", 20: "debug", 30: "info", 40: "warn", 50: "error", 60: "fatal"}.get(int(lvl))
+    elif isinstance(lvl, (int, float)) and not isinstance(lvl, bool) and math.isfinite(lvl):
+        n = int(lvl)
+        if 100 <= n <= 599:   # an HTTP status field
+            level = status_level(n)
+        else:   # pino/bunyan numeric levels
+            level = {10: "trace", 20: "debug", 30: "info", 40: "warn", 50: "error", 60: "fatal"}.get(n)
     t = None
     if isinstance(ts, (int, float)) and not isinstance(ts, bool):
         try:
-            secs = ts / 1000 if ts > 1e11 else ts
+            # seconds, milliseconds, microseconds or nanoseconds since the epoch
+            secs = ts / 1e9 if ts > 1e17 else ts / 1e6 if ts > 1e14 else ts / 1000 if ts > 1e11 else ts
             t = dt.datetime.fromtimestamp(secs, dt.timezone.utc).replace(tzinfo=None)
         except (OverflowError, OSError, ValueError):
             t = None
     elif isinstance(ts, str):
-        t, _ = parse_time(ts, 2000)
+        t, _ = parse_time(ts, year_hint)
+    if isinstance(exc, dict):   # pino/bunyan err object without a stack: keep its type and message
+        exc = ": ".join(str(exc[k]) for k in ("type", "message") if exc.get(k))
     return {"time": t, "level": level, "message": str(msg), "exc": str(exc)[:2000] if exc else ""}
 
 
@@ -216,6 +283,7 @@ def read_entries(paths, year_hint):
     for path in paths:
         cur = None
         in_trace = False
+        in_go = False
         with open_text(path) as fh:
             for line in fh:
                 line = line.rstrip("\r\n")
@@ -233,8 +301,12 @@ def read_entries(paths, year_hint):
                         in_trace = False
                         continue
                     in_trace = False
+                    if in_go and GO_TRACE_RE.match(line) and parse_time(line, year_hint)[0] is None:
+                        cur.extra.append(line)
+                        continue
+                    in_go = False
                 if stripped.startswith("{"):
-                    j = json_entry(stripped)
+                    j = json_entry(stripped, year_hint)
                     if j is not None:
                         if cur is not None:
                             yield cur
@@ -248,10 +320,12 @@ def read_entries(paths, year_hint):
                 if t is None and level is None and cur is not None and not GO_PANIC_RE.match(line) \
                         and (EXC_LINE_RE.match(line) or line.startswith("goroutine ")):
                     cur.extra.append(line)
+                    in_go = line.startswith("goroutine ")
                     continue
                 if cur is not None:
                     yield cur
                 cur = Entry(t, level, clean_message(msg, level), line, path)
+                in_go = bool(GO_PANIC_RE.match(line))
         if cur is not None:
             yield cur
 
@@ -306,6 +380,13 @@ def exception_signature(entry: Entry) -> str:
             fm = JAVA_FRAME_RE.search(s)
             if fm and not fm.group(1).startswith(("java.", "javax.", "sun.", "jdk.", "kotlin.", "scala.")):
                 frame = fm.group(1)
+    if GO_PANIC_RE.match(entry.raw):
+        exc = exc or "panic"
+        for ln in entry.extra:   # the first function outside the Go runtime
+            gm = GO_FUNC_RE.match(ln)
+            if gm and not gm.group(1).startswith("runtime."):
+                frame = gm.group(1)
+                break
     for ln in entry.extra:
         pm = PY_FRAME_RE.search(ln)
         if pm and "site-packages" not in pm.group(1) and "/lib/python" not in pm.group(1):
@@ -524,7 +605,7 @@ def render_text(summary, results, top):
         if any(tl["errors"]):
             out.append(f"Errors per {tl['bucket']}:      |{spark(tl['errors'])}|")
     out.append("")
-    shown = results[:top]
+    shown = results[:top] if top else results
     for i, r in enumerate(shown, 1):
         flags = []
         if r["spike"]:
@@ -546,7 +627,7 @@ def render_text(summary, results, top):
             for extra in first_lines[1:]:
                 out.append("         " + extra[:200])
         out.append("")
-    if len(results) > top:
+    if top and len(results) > top:
         rest = sum(r["count"] for r in results[top:])
         out.append(f"... {len(results) - top} more patterns ({rest} entries); use --top to see more.")
     if summary["redacted"]:
@@ -562,17 +643,24 @@ def main(argv=None) -> int:
             pass
     ap = argparse.ArgumentParser(description="Group log lines into patterns.")
     ap.add_argument("files", nargs="+", help="log files (plain, JSON lines or .gz); - for standard input")
-    ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--top", type=int, default=15, help="patterns to show (0 for all)")
     ap.add_argument("--format", choices=("text", "json"), default="text")
     ap.add_argument("--min-level", choices=sorted(LEVELS, key=LEVELS.get))
     ap.add_argument("--since", help="ignore entries before this time (e.g. 2026-12-19T10:00:00Z)")
     ap.add_argument("--until", help="ignore entries after this time")
     ap.add_argument("--no-redact", action="store_true", help="show samples exactly as written")
     a = ap.parse_args(argv)
+    for opt in ("since", "until"):
+        value = getattr(a, opt)
+        if value and parse_time(value, NOW.year)[0] is None:
+            ap.error(f"--{opt} {value!r} is not a time this script reads; use a full date and time "
+                     "such as 2026-12-19T14:00:00Z")
     try:
         summary, results = analyze(a.files, a)
-    except OSError as exc:
-        print(f"logline: {exc}", file=sys.stderr)
+    except (OSError, EOFError, zlib.error) as exc:
+        print(f"logline: {exc} (a truncated or corrupt .gz file, or one still being written?)"
+              if not isinstance(exc, FileNotFoundError) and not isinstance(exc, IsADirectoryError)
+              and not isinstance(exc, PermissionError) else f"logline: {exc}", file=sys.stderr)
         return 3
     if summary["entries"] == 0:
         print("logline: no log entries found in the input", file=sys.stderr)

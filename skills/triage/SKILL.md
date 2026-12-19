@@ -24,7 +24,7 @@ services, delete logs or change configuration unless the user asks.
 | A file is named or attached | Use it. Several files (one per service or host) can go in one run. |
 | The user pasted log lines | Save them verbatim to a temporary file outside the repository first. |
 | A directory is named | List the `*.log`, `*.jsonl`, `*.log.gz` and `*.out` files with Glob and use the ones that match what the user is asking about; ask if it is unclear. |
-| Only a time is known ("since the deploy at 14:00") | Pass `--since` and `--until`. |
+| Only a time is known ("since the deploy at 14:00") | Pass `--since` and `--until` as full date-times (`2026-12-19T14:00:00Z`), in the log's time zone if it has no offset. |
 
 Logs can hold personal data and secrets. Samples are redacted by default; keep it that way
 unless the user needs the raw values, and do not copy raw secrets into the answer.
@@ -39,7 +39,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/cluster_logs.py <file> [<file> ...] --top 15
 - In chat on claude.ai `${CLAUDE_SKILL_DIR}` is not substituted; run the script by its path
   relative to this file (`scripts/cluster_logs.py`).
 - Useful options: `--min-level warn` to drop the noise, `--since`/`--until` to window it,
-  `--format json` for exact numbers, `--top 40` when many patterns matter.
+  `--format json` for exact numbers, `--top 40` when many patterns matter (`--top 0` for all).
+- If it stops on a truncated or corrupt `.gz` file, say so and leave that file out.
 - If Python is not available, read the log with Read and Grep (search for ERROR, FATAL,
   Exception, Traceback, panic) and say that the triage was manual.
 
