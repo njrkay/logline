@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Logline">
+  <rect x="0" y="0" width="128" height="128" rx="26" fill="#0f172a"/>
+  <path d="M24 34 H104 M24 50 H88 M24 66 H104 M24 82 H72 M24 98 H96" stroke="#475569" stroke-width="6" stroke-linecap="round"/>
+  <path d="M24 66 H104" stroke="#fbbf24" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="104" cy="66" r="9" fill="#f87171"/>
+</svg>

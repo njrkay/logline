@@ -14,6 +14,17 @@ whole file and explains the incident.
 python3 skills/triage/scripts/cluster_logs.py /var/log/app/service.log --top 10
 ```
 
+
+## Two editions
+
+This repository holds two editions of the plugin:
+
+- **`plugin/`, the Claude directory edition.** Markdown skills only, with no hooks and no scripts,
+  as the directory requires of publishers that are not Verified organizations. Install it from
+  **Customize → Plugins** in Claude. See [plugin/README.md](plugin/README.md).
+- **The repository root, the full edition** described below, with the bundled code. Install it
+  locally with `claude --plugin-dir ./logline`.
+
 ## What it does
 
 | Component | Where it runs | What it does |
