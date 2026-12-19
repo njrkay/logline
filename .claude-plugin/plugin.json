@@ -1,0 +1,18 @@
+{
+  "name": "logline",
+  "displayName": "Logline",
+  "version": "0.1.0",
+  "description": "Triages log files: groups thousands of lines into a few patterns, flags error bursts and errors that started late in the window, joins Java, Python and Go stack traces, and explains what went wrong and what to check next. Reads plain text, JSON lines, web server access logs and .gz files. Samples are redacted by default. Bundled offline script; nothing leaves your machine.",
+  "author": {
+    "name": "Karthik Renganathan",
+    "url": "https://github.com/njrkay"
+  },
+  "homepage": "https://github.com/njrkay/logline",
+  "repository": "https://github.com/njrkay/logline",
+  "documentationUrl": "https://github.com/njrkay/logline/blob/main/README.md",
+  "supportUrl": "https://github.com/njrkay/logline/issues",
+  "privacyPolicyUrl": "https://github.com/njrkay/logline/blob/main/PRIVACY.md",
+  "termsOfServiceUrl": "https://github.com/njrkay/logline/blob/main/LICENSE",
+  "license": "MIT",
+  "keywords": ["logs", "log-analysis", "incident", "troubleshooting", "sre", "devops", "observability", "stack-trace", "debugging"]
+}
