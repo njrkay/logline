@@ -1,7 +1,7 @@
 {
   "name": "logline",
   "displayName": "Logline",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Triages log files: groups thousands of lines into a few patterns, finds error bursts and errors that only started late, joins Java, Python and Go stack traces, and explains what went wrong, when it started and what to check next. Works with plain text, logfmt, JSON lines, syslog and web server access logs, and masks secrets and personal data in quoted lines. Instructions only: the plugin runs no code and sends nothing anywhere; the lines Claude reads are part of your conversation.",
   "author": {
     "name": "Karthik Renganathan",

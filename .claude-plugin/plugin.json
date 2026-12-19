@@ -1,7 +1,7 @@
 {
   "name": "logline",
   "displayName": "Logline",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Triages log files: groups thousands of lines into a few patterns, flags error bursts and errors that started late in the window, joins Java, Python and Go stack traces, and explains what went wrong and what to check next. Reads plain text, JSON lines, web server access logs and .gz files. Samples are redacted by default. Bundled offline script that makes no network requests; its output is read by Claude in your conversation.",
   "author": {
     "name": "Karthik Renganathan",
