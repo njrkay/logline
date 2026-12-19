@@ -33,7 +33,7 @@ From the directory in Claude: **Customize → Plugins**, search for *Logline*.
   exact as the search patterns, and a pattern that never shows up in the samples can be missed;
   the triage says when counts do not add up.
 - Compressed logs (`.gz`, `.zip` and similar) cannot be searched with these tools: decompress
-  them first, or approve a shell command for that when Claude asks.
+  them first.
 - Pasted logs cannot be searched, only read, so a long paste is better shared as a file.
 - Claude reads the raw lines. Masking applies to what it quotes back, is pattern-based, and
   cannot catch every kind of personal data.

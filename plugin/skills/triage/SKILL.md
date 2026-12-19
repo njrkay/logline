@@ -51,7 +51,7 @@ instead of quoting it.
 | A file is named or attached | Use it; several files (one per service or host) can be triaged together. |
 | Log lines are pasted | Work from the conversation: Grep cannot search it, so count by reading. For a very long paste, ask for the file instead. |
 | A directory is named | Glob for `**/*.log`, `**/*.log.[0-9]*`, `**/*.jsonl`, `**/*.out` and `**/*.txt`, and pick the files that match the question; ask if it is unclear. |
-| A compressed file (`.gz`, `.bz2`, `.xz`, `.zst`, `.zip`) | Read, Glob and Grep cannot look inside it. Ask the user to decompress it, or to approve a shell command that does; that is outside this skill's tools and needs their permission. |
+| A compressed file (`.gz`, `.bz2`, `.xz`, `.zst`, `.zip`) | Read, Glob and Grep cannot look inside it. Ask the user to decompress it first; doing it for them is outside this skill's tools and needs their permission. |
 | A time is known ("since the deploy at 14:00") | Restrict every count and search below to that window with a time prefix (method, section 5). |
 
 ## 2. Size it up

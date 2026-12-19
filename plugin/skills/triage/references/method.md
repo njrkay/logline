@@ -22,8 +22,8 @@ slice of a file, with the arithmetic done by you from the numbers they return.
 - **Glob** finds files by name pattern, such as `**/*.log`.
 
 Compressed files (`.gz`, `.bz2`, `.xz`, `.zst`, `.zip`) cannot be read or searched with these
-tools. Ask the user to decompress them, or to approve a shell command that does: that needs
-their permission and is outside this skill's tools. Rotated plain files such as `app.log.1` are
+tools. Ask the user to decompress them first; doing it for them needs their permission and is
+outside this skill's tools. Rotated plain files such as `app.log.1` are
 fine.
 
 ## 2. Size and format
@@ -79,12 +79,12 @@ that continue it:
   `\tat com.example.Svc.load(Svc.java:41)`, `Caused by: X: ...`, `\t... 42 more`, and indented
   `Suppressed:` blocks. The exception type is on the first line; the root cause is the last
   `Caused by:`. The application frame nearest the failure is the first `at` line from the top
-  that is in the application's own packages (not `java.`, `javax.`, `jdk.`, `sun.`, `kotlin.` or
+  that belongs to the application's own code (not `java.`, `javax.`, `jdk.`, `sun.`, `kotlin.` or
   a framework).
 - **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in fetch`
   and the source line, then `ValueError: ...` at the start of a line. The most recent
-  call is last, so the application frame nearest the failure is the last `File` line outside
-  `site-packages` and the standard library. Chained exceptions put two tracebacks in one entry,
+  call is last, so the application frame nearest the failure is the last `File` line whose path
+  is in the application's own code, not in a third-party library or the standard library. Chained exceptions put two tracebacks in one entry,
   joined by `During handling of the above exception, another exception occurred:` or
   `The above exception was the direct cause of the following exception:`; the last exception
   line is the one raised, the first is the root cause.
