@@ -79,8 +79,8 @@ that continue it:
   `\tat com.example.Svc.load(Svc.java:41)`, `Caused by: X: ...`, `\t... 42 more`, and indented
   `Suppressed:` blocks. The exception type is on the first line; the root cause is the last
   `Caused by:`. The application frame nearest the failure is the first `at` line from the top
-  that belongs to the application's own code (not `java.`, `javax.`, `jdk.`, `sun.`, `kotlin.` or
-  a framework).
+  that belongs to the application's own code (not the
+  Java or Kotlin standard classes, and not a framework).
 - **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in load_orders`
   and the line of code, then `ValueError: ...` at the start of a line. The most recent
   call is last, so the application frame nearest the failure is the last `File` line whose path
