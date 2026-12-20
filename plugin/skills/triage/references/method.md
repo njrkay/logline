@@ -80,11 +80,11 @@ that continue it:
   `Suppressed:` blocks. The exception type is on the first line; the root cause is the last
   `Caused by:`. The application frame nearest the failure is the first `at` line from the top
   that belongs to the application's own code (not the
-  Java or Kotlin standard classes, and not a framework).
+  Java or Kotlin standard classes, including the runtime's internal ones, and not a framework).
 - **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in load_orders`
   and the line of code, then `ValueError: ...` at the start of a line. The most recent
   call is last, so the application frame nearest the failure is the last `File` line whose path
-  is in the application's own code, not in code that ships with Python or comes from someone else. Chained exceptions put two tracebacks in one entry,
+  is in the application's own code, not in Python's own modules or in modules from other projects. Chained exceptions put two tracebacks in one entry,
   joined by `During handling of the above exception, another exception occurred:` or
   `The above exception was the direct cause of the following exception:`; the last exception
   line is the one raised, the first is the root cause.
