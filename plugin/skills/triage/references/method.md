@@ -82,7 +82,7 @@ that continue it:
   that belongs to the application's own code (not `java.`, `javax.`, `jdk.`, `sun.`, `kotlin.` or
   a framework).
 - **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in load_orders`
-  and the source line, then `ValueError: ...` at the start of a line. The most recent
+  and the line of code, then `ValueError: ...` at the start of a line. The most recent
   call is last, so the application frame nearest the failure is the last `File` line whose path
   is in the application's own code, not in a third-party library or the standard library. Chained exceptions put two tracebacks in one entry,
   joined by `During handling of the above exception, another exception occurred:` or
