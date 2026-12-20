@@ -42,7 +42,7 @@ fine.
 | Python logging, default format | `ERROR:root:message` | none: this format has no time | the word before the first colon |
 | Syslog (RFC 3164, journal short output) | `Dec 19 10:22:01 host app[42]: ...` | `^Dec 19 10:2`; days 1 to 9 are padded with a space: `^Dec  9 10:2` | usually not written; go by the words in the message |
 | Syslog (RFC 5424) | `<11>1 2026-12-19T10:22:01Z host app 42 - - ...` | `^<\d+>1 2026-12-19T10:2` | the number in `<...>` modulo 8: 0 to 3 error or worse, 4 warning, 5 notice, 6 info, 7 debug |
-| Web server access log (common, combined) | `203.0.113.9 - - [19/Dec/2026:10:22:01 +0000] "GET /x HTTP/1.1" 503 512 "-" "agent"` | `\[19/Dec/2026:10:2` | the status after the quoted request: `" 5\d\d ` error, `" 4\d\d ` warning; never a word such as `/error` in the path or the user agent |
+| Web server access log (common, combined) | `203.0.113.9 - - [19/Dec/2026:10:22:01 +0000] "POST /orders HTTP/1.1" 503 512 "-" "agent"` | `\[19/Dec/2026:10:2` | the status after the quoted request: `" 5\d\d ` error, `" 4\d\d ` warning; never a word such as `/error` in the path or the user agent |
 | Epoch time at line start | `1766138521.123 ...` | a prefix of the digits (section 5) | as for plain text |
 
 Syslog lines carry no year: take it from the user or the surrounding context, and remember that
@@ -81,7 +81,7 @@ that continue it:
   `Caused by:`. The application frame nearest the failure is the first `at` line from the top
   that belongs to the application's own code (not `java.`, `javax.`, `jdk.`, `sun.`, `kotlin.` or
   a framework).
-- **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in fetch`
+- **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in load_orders`
   and the source line, then `ValueError: ...` at the start of a line. The most recent
   call is last, so the application frame nearest the failure is the last `File` line whose path
   is in the application's own code, not in a third-party library or the standard library. Chained exceptions put two tracebacks in one entry,
