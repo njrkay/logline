@@ -6,7 +6,7 @@ slice of a file, with the arithmetic done by you from the numbers they return.
 
 ## 1. The tools
 
-- **Grep** takes a regular expression in ripgrep syntax: `\d`, `\s`, `\w`, `\b`, `[...]`,
+- **Grep** takes a regular expression in Rust regex syntax: `\d`, `\s`, `\w`, `\b`, `[...]`,
   `(a|b)`, `{n}` work; lookahead, lookbehind and backreferences do not. It is case-sensitive
   unless you set `-i`. Escape `( ) [ ] { } . * + ? | \ ^ $` when you mean them literally.
   - `output_mode: count` returns the number of matching lines per file (a line with two matches
@@ -42,7 +42,7 @@ fine.
 | Python logging, default format | `ERROR:root:message` | none: this format has no time | the word before the first colon |
 | Syslog (RFC 3164, journal short output) | `Dec 19 10:22:01 host app[42]: ...` | `^Dec 19 10:2`; days 1 to 9 are padded with a space: `^Dec  9 10:2` | usually not written; go by the words in the message |
 | Syslog (RFC 5424) | `<11>1 2026-12-19T10:22:01Z host app 42 - - ...` | `^<\d+>1 2026-12-19T10:2` | the number in `<...>` modulo 8: 0 to 3 error or worse, 4 warning, 5 notice, 6 info, 7 debug |
-| Web server access log (common, combined) | `203.0.113.9 - - [19/Dec/2026:10:22:01 +0000] "POST /orders HTTP/1.1" 503 512 "-" "agent"` | `\[19/Dec/2026:10:2` | the status after the quoted request: `" 5\d\d ` error, `" 4\d\d ` warning; never a word such as `/error` in the path or the user agent |
+| Web server access log (common, combined) | `203.0.113.9 - - [19/Dec/2026:10:22:01 +0000] "POST /orders" 503 512 "-" "agent"` | `\[19/Dec/2026:10:2` | the status after the quoted request: `" 5\d\d ` error, `" 4\d\d ` warning; never a word such as `/error` in the path or the user agent |
 | Epoch time at line start | `1766138521.123 ...` | a prefix of the digits (section 5) | as for plain text |
 
 Syslog lines carry no year: take it from the user or the surrounding context, and remember that
@@ -84,17 +84,17 @@ that continue it:
 - **Python**: `Traceback (most recent call last):`, pairs of `  File "<path>", line 12, in load_orders`
   and the line of code, then `ValueError: ...` at the start of a line. The most recent
   call is last, so the application frame nearest the failure is the last `File` line whose path
-  is in the application's own code, not in a third-party library or the standard library. Chained exceptions put two tracebacks in one entry,
+  is in the application's own code, not in code that ships with Python or comes from someone else. Chained exceptions put two tracebacks in one entry,
   joined by `During handling of the above exception, another exception occurred:` or
   `The above exception was the direct cause of the following exception:`; the last exception
   line is the one raised, the first is the root cause.
 - **Go**: `panic: ...` (or `fatal error: ...`), an optional `[signal SIGSEGV: ...]` line, a blank
   line, `goroutine 1 [running]:`, then for each frame a function line that is not indented
   (`main.handler(0xc000010000)`) and an indented file line (`/app/handler.go:12 +0x1d`), then
-  `created by ...` and often `exit status 2`. The function lines are part of the panic, not new
+  `created by ...` and often a final status line. The function lines are part of the panic, not new
   entries. The application frame is the first function after `goroutine N [running]:` that is
   not in `runtime.`.
-- **Node.js and .NET**: the message line, then indented `at ...` lines; .NET also has
+- **JavaScript and .NET**: the message line, then indented `at ...` lines; .NET also has
   `--- End of inner exception stack trace ---`.
 - Any other line that starts with whitespace continues the entry above it.
 
@@ -124,7 +124,7 @@ or the final exception lines (`^[\w.]+(Error|Exception): `).
    | durations (`250ms`, `3.5s`) | `<dur>` |
    | sizes (`12KB`, `3 MiB`) | `<size>` |
    | any other number | `<num>` |
-   | words containing digits (`exec-12`, `job4031`) | `<id>` |
+   | words containing digits (`worker-12`, `job4031`) | `<id>` |
 
    Lines whose masked text is the same, or differs in only a few words, are one pattern. Keep
    patterns with different exception types, or (for access logs) different status codes, apart.
